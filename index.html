@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPI Tim Supply Planning</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<style>
+  :root{
+    --bg:#F4F6F9; --card:#FFFFFF; --line:#E2E8F0; --line-strong:#CBD5E1;
+    --fg:#0F172A; --fg2:#334155; --muted:#64748B; --soft:#F8FAFC;
+    --green:#16A34A; --amber:#D97706; --red:#DC2626; --track:#E2E8F0;
+    --shadow:0 1px 3px rgba(0,0,0,.05);
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--fg);
+       font:14px/1.55 'Plus Jakarta Sans',Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+       -webkit-font-smoothing:antialiased}
+  .num, td, .kpi-value, .kpi-meta, .stamp{font-variant-numeric:tabular-nums}
+  .wrap{max-width:1240px;margin:0 auto;padding:24px 24px 48px}
+
+  /* ---------- Header ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{width:36px;height:36px;border-radius:10px;background:var(--fg);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+  h1{font-size:22px;font-weight:800;letter-spacing:-.02em;margin:0;line-height:1.2}
+  .subtitle{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .stamp{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;box-shadow:var(--shadow)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.15)}
+  .dot.err{background:var(--red);box-shadow:0 0 0 3px rgba(220,38,38,.15)}
+  .btn{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer;box-shadow:var(--shadow);display:inline-flex;align-items:center;gap:6px}
+  .btn:hover{background:var(--soft)}
+  .btn:disabled{opacity:.55;cursor:default}
+  .btn svg{width:14px;height:14px}
+  .btn.loading svg{animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------- Banner ---------- */
+  .banner{display:flex;gap:12px;align-items:flex-start;border-radius:10px;padding:12px 16px;margin-bottom:20px;border:1px solid transparent;border-left-width:4px;font-weight:500}
+  .banner svg{width:20px;height:20px;flex:none;margin-top:1px}
+  .banner.bad{background:#FEF2F2;border-color:#FECACA;border-left-color:#DC2626;color:#991B1B}
+  .banner.good{background:#F0FDF4;border-color:#BBF7D0;border-left-color:#16A34A;color:#166534}
+  .banner.neutral{background:var(--card);border-color:var(--line);border-left-color:var(--line-strong);color:var(--muted)}
+
+  /* ---------- KPI cards ---------- */
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .kpi{padding:18px 18px 16px;display:flex;flex-direction:column;height:100%}
+  .kpi-label{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .kpi-value{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:10px 0 12px;color:var(--fg)}
+  .kpi-value.green{color:var(--green)} .kpi-value.amber{color:var(--amber)} .kpi-value.red{color:var(--red)}
+  .bar{position:relative;height:10px;background:var(--track);border-radius:999px;margin-bottom:10px}
+  .bar i{position:absolute;inset:0 auto 0 0;border-radius:999px;transition:width .6s ease}
+  .bar b{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--fg);border-radius:2px}
+  .bar b::after{content:attr(data-label);position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap}
+  .kpi-meta{font-size:12.5px;color:var(--fg2);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+  .chip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px}
+  .chip.green{background:#DCFCE7;color:#166534} .chip.amber{background:#FEF3C7;color:#92400E} .chip.red{background:#FEE2E2;color:#991B1B}
+  .kpi-foot{margin-top:auto;padding-top:12px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted)}
+  .kpi-err{color:var(--red);font-size:12px;margin-top:6px}
+
+  /* ---------- Sections & tables ---------- */
+  .section{margin-top:24px}
+  .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:10px}
+  h2{font-size:16px;font-weight:700;margin:0;letter-spacing:-.01em}
+  .section-note{font-size:12.5px;color:var(--muted)}
+  details.info{margin:0 0 10px}
+  details.info summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--fg2);list-style:none;display:inline-flex;align-items:center;gap:6px}
+  details.info summary::-webkit-details-marker{display:none}
+  details.info summary::after{content:'▾';font-size:11px;color:var(--muted)}
+  details.info[open] summary::after{content:'▴'}
+  details.info .info-body{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:12.5px;color:var(--fg2)}
+  details.info .info-body p{margin:0 0 4px}
+
+  .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+  .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px}
+  thead th{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--soft);
+           padding:10px 14px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+  thead th:first-child{border-top-left-radius:var(--radius)} thead th:last-child{border-top-right-radius:var(--radius)}
+  tbody td{padding:11px 14px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);color:var(--fg2);background:var(--card)}
+  tbody tr:hover td{background:var(--soft)}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:last-child td:first-child{border-bottom-left-radius:var(--radius)}
+  tbody tr:last-child td:last-child{border-bottom-right-radius:var(--radius)}
+  th.l,td.l{text-align:left}
+  td.l{color:var(--fg);font-weight:600}
+  /* kolom pertama tetap terlihat saat tabel digeser di HP */
+  th:first-child,td:first-child{position:sticky;left:0;z-index:1}
+  thead th:first-child{z-index:2}
+  tbody tr.tot td{background:var(--soft);border-top:2px solid var(--line-strong);font-weight:700;color:var(--fg)}
+  .pill{display:inline-block;min-width:62px;text-align:center;font-weight:700;font-size:12.5px;border-radius:999px;padding:3px 10px}
+  .pill.green{background:#DCFCE7;color:#166534} .pill.amber{background:#FEF3C7;color:#92400E} .pill.red{background:#FEE2E2;color:#991B1B}
+  .empty{color:var(--muted);font-weight:500}
+
+  .sub-h{font-size:13.5px;font-weight:700;margin:18px 0 8px;color:var(--fg2)}
+  [hidden]{display:none!important}
+  .chart-card{padding:16px 16px 12px;margin-bottom:16px;min-width:0}
+  .chart-box canvas{max-width:100%}
+  .chart-title{font-size:13.5px;font-weight:700;margin:0 0 2px;color:var(--fg)}
+  .chart-sub{font-size:12px;color:var(--muted);margin:0 0 10px}
+  .chart-box{position:relative;height:260px}
+  .chart-box.short{height:200px}
+  .grid2 .chart-card{margin-bottom:0}
+  .charts2{margin-bottom:16px}
+  footer{margin-top:28px;color:var(--muted);font-size:12px;text-align:center}
+
+  /* ---------- Responsive ---------- */
+  /* 9 kartu: tetap 3 kolom di layar lebar */
+  @media (max-width:1024px){ .cards{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:768px){
+    .wrap{padding:16px 14px 36px}
+    h1{font-size:19px}
+    .topbar{align-items:flex-start}
+    .actions{width:100%;justify-content:space-between;flex-wrap:nowrap}
+    .stamp{font-size:11.5px;padding:5px 10px;min-width:0}
+    .stamp #diambil{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .btn{padding:6px 10px;flex:none}
+    .grid2{grid-template-columns:minmax(0,1fr)}
+    .kpi-value{font-size:30px}
+    .chart-box{height:230px}
+  }
+  @media (max-width:480px){ .cards{grid-template-columns:1fr} }
+  @media (prefers-reduced-motion: reduce){ .bar i{transition:none} .btn.loading svg{animation:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">SP</div>
+      <div>
+        <h1>KPI Tim Supply Planning</h1>
+        <p class="subtitle">Plant EVA1 · EVA3 · EVA4 · Tali &amp; Label PVC · CLC</p>
+      </div>
+    </div>
+    <div class="actions">
+      <span class="stamp"><span class="dot" id="dot"></span><span id="diambil">Memuat data…</span></span>
+      <button class="btn" id="btnRefresh" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        Muat ulang
+      </button>
+    </div>
+  </header>
+
+  <div class="banner neutral" id="banner" role="status">
+    <svg id="bannerIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+    <span id="lead">Memuat ringkasan KPI…</span>
+  </div>
+
+  <section class="cards" aria-label="Ringkasan KPI">
+    <article class="card kpi" id="card-mps">
+      <div class="kpi-label">Capaian MPS EVA akhir periode</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 90%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="mps">Estimasi akhir periode, EVA1 + EVA3 + EVA4</div>
+    </article>
+    <article class="card kpi" id="card-mps_tali">
+      <div class="kpi-label">Simulasi closing MPS Tali</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 90%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="mps_tali">Estimasi akhir periode, PVC1 + PVC4</div>
+    </article>
+    <article class="card kpi" id="card-mps_label">
+      <div class="kpi-label">Estimasi capaian MPS Label</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 90%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="mps_label">Estimasi akhir periode, PVC1 + PVC4</div>
+    </article>
+    <article class="card kpi" id="card-avb">
+      <div class="kpi-label">AVB overall (SKU DOI &gt; 2)</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 75%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="avb">SKU Availability SO &gt; 20, HO + KRA</div>
+    </article>
+    <article class="card kpi" id="card-doi_lokal">
+      <div class="kpi-label">AVB DOI SM Lokal</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 85%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="doi_lokal">Item basic lokal dengan DOI ≥ 1</div>
+    </article>
+    <article class="card kpi" id="card-doi_import">
+      <div class="kpi-label">AVB DOI SM Import</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 85%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="doi_import">Item basic import dengan DOI ≥ 2</div>
+    </article>
+    <article class="card kpi" id="card-pd_clc">
+      <div class="kpi-label">Capaian PD CLC minggu ini</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 90%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="pd_clc">Receive ÷ PD minggu berjalan</div>
+    </article>
+    <article class="card kpi" id="card-po_clc">
+      <div class="kpi-label">Pemenuhan PO CLC</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span>Target 90%</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="po_clc">Total receive ÷ total qty PO bulan ini</div>
+    </article>
+    <article class="card kpi" id="card-okupansi">
+      <div class="kpi-label">Okupansi gudang bulan berjalan</div>
+      <div class="kpi-value" data-v>—</div>
+      <div class="bar" data-m></div>
+      <div class="kpi-meta"><span data-t>Target = plan okupansi</span><span data-g></span></div>
+      <div class="kpi-err" data-e hidden></div>
+      <div class="kpi-foot" data-n="okupansi">Aktual vs plan okupansi HO + DP3, makin rendah makin baik</div>
+    </article>
+  </section>
+
+  <section class="section" id="sec-mps">
+    <div class="section-head">
+      <h2>1. Capaian MPS EVA akhir periode</h2>
+      <span class="section-note" id="mpsNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p id="mpsSub">Estimasi akhir = realisasi + rata-rata harian × sisa hari kerja s/d akhir periode. Hari kerja = Senin–Sabtu.</p>
+        <p>Periode otomatis: MPS bulan M = 26 bulan sebelumnya s/d 25 bulan M (mis. MPS Desember = 26 Nov – 25 Des). Mulai tanggal 27 dashboard pindah ke periode baru; tanggal 26 masih menampilkan hasil akhir periode lama.</p>
+        <p>MPS per plant otomatis dari sheet INPUT MPS ODOO OTOMATIS dan disimpan per bulan, jadi tidak tertimpa saat sheet sudah diisi MPS bulan depan. Untuk mengoreksi manual, isi tab MPS_PLANT di KPI_SOURCE.</p>
+        <p id="mpsSumber"></p>
+        <p>Realisasi dan produksi harian otomatis dari RAW LHP (PORTO-X EVA1 dikecualikan). Cutoff = hari terakhir yang ada produksinya, maksimal kemarin.</p>
+      </div>
+    </details>
+    <div class="grid2 charts2">
+      <div class="card chart-card" id="chart-mps-kum">
+        <p class="chart-title">Realisasi kumulatif vs target MPS</p>
+        <p class="chart-sub" id="mpsChartSub">Total EVA1 + EVA3 + EVA4</p>
+        <div class="chart-box"><canvas id="cMpsKum" role="img" aria-label="Grafik realisasi kumulatif dibanding jalur target MPS"></canvas></div>
+      </div>
+      <div class="card chart-card" id="chart-mps-harian">
+        <p class="chart-title">Produksi harian per plant</p>
+        <p class="chart-sub">Pasang sepatu/sandal per hari, dari RAW LHP</p>
+        <div class="chart-box"><canvas id="cMpsHarian" role="img" aria-label="Grafik produksi harian per plant"></canvas></div>
+      </div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Plant</th><th>MPS</th><th>Realisasi</th><th>Rata-rata / hari kerja</th><th>Sisa hari kerja</th><th>Estimasi akhir</th><th>% MPS</th></tr></thead>
+      <tbody id="tMps"></tbody>
+    </table></div>
+  </section>
+
+  <section class="section" id="sec-avb">
+    <div class="section-head"><h2>2. AVB overall</h2></div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body"><p>Dari #506 SCM x Sales GT, tab GLOBAL_PARAMETER, Availability SO &gt; 20. SKU tercapai = kategori DOI 2–6 dan DOI &gt; 6, dibagi total SKU.</p></div>
+    </details>
+    <div class="card chart-card" id="chart-avb">
+      <p class="chart-title">Sebaran SKU per kategori DOI</p>
+      <p class="chart-sub">Hijau + biru = SKU DOI &gt; 2 (tercapai). Target terpenuhi kalau bagian hijau dimulai di kiri garis putus-putus (porsi ≥ 75%).</p>
+      <div class="chart-box short"><canvas id="cAvb" role="img" aria-label="Grafik sebaran SKU per kategori DOI untuk HO, KRA, dan overall"></canvas></div>
+    </div>
+    <div class="grid2">
+      <div class="card tw"><table>
+        <thead><tr><th class="l">Segmen</th><th>SKU DOI &gt; 2</th><th>Total SKU</th><th>%</th></tr></thead>
+        <tbody id="tAvb"></tbody>
+      </table></div>
+      <div class="card tw"><table>
+        <thead><tr><th class="l">Kategori</th><th>SKU HO</th><th>SKU KRA</th><th>Overall SKU</th></tr></thead>
+        <tbody id="tAvbRaw"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="section" id="sec-doi">
+    <div class="section-head"><h2>3. AVB DOI SM basic (lokal &amp; import)</h2></div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>Dari #39 Monitoring MRP, tab CURRENT DOI PER PLANT, kolom All Plant Item.</p>
+        <p>AVB DOI SM Lokal = item lokal DOI ≥ 1 ÷ total item lokal. AVB DOI SM Import = item import DOI ≥ 2 ÷ total item import. Baris Overall hanya sebagai informasi.</p>
+      </div>
+    </details>
+    <div class="grid2 charts2">
+      <div class="card chart-card" id="chart-doi-lokal">
+        <p class="chart-title">AVB DOI SM Lokal per plant</p>
+        <p class="chart-sub">Jumlah item basic lokal per kategori DOI</p>
+        <div class="chart-box"><canvas id="cDoiLokal" role="img" aria-label="Grafik item SM lokal per kategori DOI per plant"></canvas></div>
+      </div>
+      <div class="card chart-card" id="chart-doi-import">
+        <p class="chart-title">AVB DOI SM Import per plant</p>
+        <p class="chart-sub">Jumlah item basic import per kategori DOI</p>
+        <div class="chart-box"><canvas id="cDoiImport" role="img" aria-label="Grafik item SM import per kategori DOI per plant"></canvas></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card tw"><table>
+        <thead><tr><th class="l">Jenis</th><th>Item tercapai</th><th>Total item</th><th>%</th></tr></thead>
+        <tbody id="tDoi"></tbody>
+      </table></div>
+      <div class="card tw"><table>
+        <thead><tr><th class="l">Jenis</th><th class="l">DOI</th><th>EVA1</th><th>EVA3</th><th>EVA4</th><th>All plant</th></tr></thead>
+        <tbody id="tDoiRaw"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="section" id="sec-tali">
+    <div class="section-head">
+      <h2>4. Simulasi closing MPS Tali</h2>
+      <span class="section-note" id="taliNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>Dari #36 Monitoring MPS Tali: MPS per item dari sheet MONTHLY_MONITORING_TALI_RPS, produksi harian dari RAW_RPS_TALI (hanya item yang ada di MPS, dicocokkan per product code dan plant tali).</p>
+        <p>Cutoff = hari ini − 3 hari, karena data RPS beberapa hari terakhir belum lengkap. Realisasi = produksi dari awal periode s/d cutoff. Rata-rata harian = produksi 6 hari terakhir s/d cutoff ÷ 6 (hari kalender, karena plant tali juga produksi hari Minggu). Estimasi akhir = realisasi + rata-rata × sisa hari s/d akhir periode.</p>
+        <p id="taliSub"></p>
+      </div>
+    </details>
+    <div class="grid2 charts2">
+      <div class="card chart-card" id="chart-tali-kum">
+        <p class="chart-title">Realisasi kumulatif vs target MPS Tali</p>
+        <p class="chart-sub" id="taliChartSub">Total PVC1 + PVC4</p>
+        <div class="chart-box"><canvas id="cTaliKum" role="img" aria-label="Grafik realisasi kumulatif tali dibanding jalur target MPS"></canvas></div>
+      </div>
+      <div class="card chart-card" id="chart-tali-harian">
+        <p class="chart-title">Produksi tali harian per plant</p>
+        <p class="chart-sub">Item yang ada di MPS, dari RAW_RPS_TALI</p>
+        <div class="chart-box"><canvas id="cTaliHarian" role="img" aria-label="Grafik produksi tali harian per plant"></canvas></div>
+      </div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Plant</th><th>MPS</th><th>Realisasi</th><th>Rata-rata / hari</th><th>Sisa hari</th><th>Estimasi akhir</th><th>% MPS</th></tr></thead>
+      <tbody id="tTali"></tbody>
+    </table></div>
+  </section>
+
+  <section class="section" id="sec-label">
+    <div class="section-head">
+      <h2>5. Estimasi capaian MPS Label</h2>
+      <span class="section-note" id="labelNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>MPS per item dari #13 MPS Label, sheet MONITORING_MPS_LABEL. Produksi harian dari #33 Operational Data Store Plant, sheet DATA_FROM_PRODUKSI plant PVC1 dan PVC4, hanya kode berawalan PS dan yang ada di MPS Label (dicocokkan per kode item dan plant).</p>
+        <p>Aturan sama dengan MPS Tali: cutoff = hari ini − 3, rata-rata harian = produksi 6 hari terakhir s/d cutoff ÷ 6 (hari kalender), estimasi akhir = realisasi s/d cutoff + rata-rata × sisa hari s/d akhir periode.</p>
+        <p id="labelSub"></p>
+      </div>
+    </details>
+    <div class="grid2 charts2" id="labelCharts">
+      <div class="card chart-card">
+        <p class="chart-title">Realisasi kumulatif vs target MPS Label</p>
+        <p class="chart-sub" id="labelChartSub">Total PVC1 + PVC4</p>
+        <div class="chart-box"><canvas id="cLabelKum" role="img" aria-label="Grafik realisasi kumulatif label dibanding jalur target MPS"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <p class="chart-title">Produksi label harian per plant</p>
+        <p class="chart-sub">Kode PS yang ada di MPS Label, dari DATA_FROM_PRODUKSI</p>
+        <div class="chart-box"><canvas id="cLabelHarian" role="img" aria-label="Grafik HP label harian per plant"></canvas></div>
+      </div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Plant</th><th>MPS</th><th>Realisasi</th><th>Rata-rata / hari</th><th>Sisa hari</th><th>Estimasi akhir</th><th>% MPS</th></tr></thead>
+      <tbody id="tLabel"></tbody>
+    </table></div>
+  </section>
+
+  <section class="section" id="sec-pd">
+    <div class="section-head">
+      <h2>6. Capaian PD CLC</h2>
+      <span class="section-note" id="pdNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>Dari spreadsheet PD CLC. Periode minggu dari tabel mingguan sheet DASHBOARD; PD dan receive per artikel dari sheet RECEIVE ITEM.</p>
+        <p>KPI = receive artikel yang punya PD di minggu itu (maksimal sebesar PD-nya) ÷ total PD minggu itu, untuk minggu yang periodenya memuat hari ini. Barang masuk dari artikel tanpa PD minggu itu tidak dihitung. Selama minggu masih berjalan, capaian wajar masih naik sampai akhir minggu.</p>
+        <p id="pdSemua"></p>
+      </div>
+    </details>
+    <div class="card chart-card" id="chart-pd">
+      <p class="chart-title">PD vs Receive per minggu</p>
+      <p class="chart-sub" id="pdChartSub">Minggu berjalan ditandai warna penuh</p>
+      <div class="chart-box short"><canvas id="cPd" role="img" aria-label="Grafik PD dan receive CLC per minggu"></canvas></div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Minggu</th><th class="l">Periode</th><th>PD</th><th>Receive</th><th>Selisih</th><th>Capaian</th></tr></thead>
+      <tbody id="tPd"></tbody>
+    </table></div>
+    <h3 class="sub-h" id="pdArtikelJudul">Rincian per artikel minggu aktif</h3>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Artikel</th><th>PD</th><th>Receive</th><th>Sisa</th><th>Capaian</th></tr></thead>
+      <tbody id="tPdArtikel"></tbody>
+    </table></div>
+  </section>
+
+  <section class="section" id="sec-po">
+    <div class="section-head">
+      <h2>7. Pemenuhan PO CLC</h2>
+      <span class="section-note" id="poNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>Dari spreadsheet PD CLC, sheet RECEIVE PERSEN. KPI = total receive ÷ total qty PO bulan berjalan, semua type CLC.</p>
+        <p>SO Weekly (dus) dan DOI (week) per type dari sheet LIVE AGREGASI (plant CLC) di spreadsheet yang sama. Kolom ini hanya informasi, tidak masuk hitungan KPI.</p>
+      </div>
+    </details>
+    <div class="card chart-card" id="chart-po">
+      <p class="chart-title">Type dengan sisa PO terbesar</p>
+      <p class="chart-sub">Receive (hijau) dan sisa PO (merah muda), 12 type teratas</p>
+      <div class="chart-box" id="poBox"><canvas id="cPo" role="img" aria-label="Grafik type CLC dengan sisa PO terbesar"></canvas></div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Type</th><th>Qty PO</th><th>Receive</th><th>Sisa</th><th>SO Weekly (dus)</th><th>DOI (week)</th><th>Capaian</th></tr></thead>
+      <tbody id="tPo"></tbody>
+    </table></div>
+  </section>
+
+  <section class="section" id="sec-okupansi">
+    <div class="section-head">
+      <h2>8. Okupansi gudang bulan berjalan</h2>
+      <span class="section-note" id="okupNote"></span>
+    </div>
+    <details class="info">
+      <summary>ℹ️ Lihat rumus &amp; sumber data</summary>
+      <div class="info-body">
+        <p>Dari spreadsheet Simulasi Okupansi, sheet AKTUAL IN-OUT (HO + DP3). Target = kolom Plan okupansi, realisasi = kolom Aktual okupansi pada tanggal yang sama.</p>
+        <p>Tanggal yang ditampilkan: selalu data kemarin (H-1 dari hari ini). Kalau aktual tanggal itu belum terisi, dipakai tanggal terakhir yang sudah ada aktualnya.</p>
+        <p>Okupansi makin rendah makin baik: hijau kalau aktual ≤ plan, kuning kalau di atas plan maksimal 2 poin, merah kalau lebih dari itu.</p>
+      </div>
+    </details>
+    <div class="card chart-card">
+      <p class="chart-title">Plan vs aktual okupansi per hari</p>
+      <p class="chart-sub" id="okupSub">Garis abu-abu = plan, garis biru = aktual</p>
+      <div class="chart-box"><canvas id="cOkup" role="img" aria-label="Grafik plan dan aktual okupansi gudang per hari"></canvas></div>
+    </div>
+    <div class="card tw"><table>
+      <thead><tr><th class="l">Tanggal</th><th>Plan in</th><th>Aktual in</th><th>Plan out</th><th>Aktual out</th><th>Plan stok</th><th>Aktual stok</th><th>Plan okupansi</th><th>Aktual okupansi</th></tr></thead>
+      <tbody id="tOkup"></tbody>
+    </table></div>
+  </section>
+
+  <footer>Data dimuat ulang otomatis tiap 2 menit · Sumber: spreadsheet KPI_SOURCE</footer>
+</div>
+
+<script>
+const AUTO_MS = 120000;
+const BULAN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const BULAN_PANJANG = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const fN = n => n == null ? '—' : Math.round(n).toLocaleString('id-ID');
+const fP = p => p == null ? '—' : (p*100).toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1}) + '%';
+const fPt = g => g == null ? '—' : (g >= 0 ? '+' : '−') + Math.abs(g*100).toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' poin';
+const fTgl = iso => { if(!iso) return '—'; const [y,m,d] = iso.slice(0,10).split('-').map(Number); return d + ' ' + BULAN[m-1] + ' ' + y; };
+const NAMA = {mps:'Capaian MPS EVA akhir periode', avb:'AVB overall', doi_lokal:'AVB DOI SM Lokal', doi_import:'AVB DOI SM Import', pd_clc:'Capaian PD CLC', po_clc:'Pemenuhan PO CLC', mps_tali:'Simulasi closing MPS Tali', mps_label:'Estimasi capaian MPS Label', okupansi:'Okupansi gudang'};
+const KPI_IDS = ['mps','mps_tali','mps_label','avb','doi_lokal','doi_import','pd_clc','po_clc','okupansi'];
+
+const ICON_WARN = '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>';
+const ICON_OK = '<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>';
+const ICON_INFO = '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>';
+
+// Warna kartu: hijau >= target, amber >= 85% dari target, merah di bawahnya
+function nadaKartu(aktual, target){
+  if (aktual == null) return '';
+  if (aktual >= target) return 'green';
+  if (aktual >= target * 0.85) return 'amber';
+  return 'red';
+}
+// Warna pill tabel: hijau >= target, amber dalam 10 poin di bawah target, merah di bawahnya
+function nadaPill(nilai, target){
+  if (nilai == null || target == null) return '';
+  if (nilai >= target) return 'green';
+  if (nilai >= target - 0.10) return 'amber';
+  return 'red';
+}
+const WARNA = {green:'var(--green)', amber:'var(--amber)', red:'var(--red)'};
+
+function kartu(id, k){
+  const c = document.getElementById('card-' + id);
+  const v = c.querySelector('[data-v]'), g = c.querySelector('[data-g]'), m = c.querySelector('[data-m]'), e = c.querySelector('[data-e]');
+  v.classList.remove('green','amber','red');
+  m.replaceChildren(); g.replaceChildren();
+  if (!k || k.aktual == null){
+    v.textContent = '—';
+    e.hidden = !(k && k.error); e.textContent = k && k.error ? k.error : '';
+    return;
+  }
+  e.hidden = true;
+  const maks = k.arah === 'maks';
+  const nada = maks ? (k.aktual <= k.target ? 'green' : k.aktual <= k.target + 0.02 ? 'amber' : 'red') : nadaKartu(k.aktual, k.target);
+  v.textContent = fP(k.aktual); v.classList.add(nada);
+  const t = c.querySelector('[data-t]'); if (t && maks) t.textContent = 'Plan ' + fP(k.target);
+  const chip = document.createElement('span');
+  chip.className = 'chip ' + nada;
+  chip.textContent = maks ? fPt(Math.abs(k.gap)).replace(/^[+−]/, '') + (k.gap >= 0 ? ' di bawah plan' : ' di atas plan')
+                          : fPt(k.gap) + (k.gap >= 0 ? ' di atas target' : ' di bawah target');
+  g.append(chip);
+  const i = document.createElement('i');
+  i.style.width = Math.max(0, Math.min(100, k.aktual*100)) + '%';
+  i.style.background = WARNA[nada];
+  const b = document.createElement('b'); b.style.left = (k.target*100) + '%'; b.dataset.label = fP(k.target).replace(',0','');
+  m.append(i, b);
+  m.setAttribute('role','img'); m.setAttribute('aria-label', `Aktual ${fP(k.aktual)}, target ${fP(k.target)}`);
+}
+
+function tabel(id, rows, cols, target){
+  const tb = document.getElementById(id);
+  tb.replaceChildren();
+  if (!rows || !rows.length){
+    const tr = document.createElement('tr'), td = document.createElement('td');
+    td.colSpan = cols.length; td.className = 'l empty'; td.textContent = 'Data belum tersedia.';
+    tr.append(td); tb.append(tr); return;
+  }
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    if (/^(total|overall)$/i.test(r[cols[0].k])) tr.className = 'tot';
+    cols.forEach(c => {
+      const td = document.createElement('td');
+      if (c.l) td.className = 'l';
+      const val = r[c.k];
+      const teks = c.f ? c.f(val) : (val ?? '—');
+      if (c.k === 'persen' && target != null && val != null){
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + nadaPill(val, target);
+        pill.textContent = teks;
+        td.append(pill);
+      } else {
+        td.textContent = teks;
+      }
+      tr.append(td);
+    });
+    tb.append(tr);
+  });
+}
+
+function banner(nada, teks){
+  const bn = document.getElementById('banner');
+  bn.className = 'banner ' + nada;
+  document.getElementById('bannerIcon').innerHTML = nada === 'good' ? ICON_OK : nada === 'bad' ? ICON_WARN : ICON_INFO;
+  document.getElementById('lead').textContent = teks;
+}
+
+function render(d){
+  document.getElementById('dot').classList.toggle('err', !!d.error);
+  document.getElementById('diambil').textContent = d.diambil
+    ? 'Data diambil ' + new Date(d.diambil).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) + ' WIB'
+    : '';
+  if (d.error){
+    banner('bad', d.error);
+    KPI_IDS.forEach(id => kartu(id, {aktual:null, error:d.error}));
+    return;
+  }
+  KPI_IDS.forEach(id => kartu(id, d.kpi[id]));
+  if (d.doi){ const r = Object.fromEntries(d.doi.rows.map(x => [x.jenis, x]));
+    if (r.Lokal) document.querySelector('[data-n=doi_lokal]').textContent = `${fN(r.Lokal.item_ok)} dari ${fN(r.Lokal.item_total)} item basic lokal DOI ≥ 1`;
+    if (r.Import) document.querySelector('[data-n=doi_import]').textContent = `${fN(r.Import.item_ok)} dari ${fN(r.Import.item_total)} item basic import DOI ≥ 2`; }
+  if (d.avb){ const o = d.avb.rows.find(x => x.segmen === 'Overall');
+    if (o) document.querySelector('[data-n=avb]').textContent = `${fN(o.sku_ok)} dari ${fN(o.sku_total)} SKU SO > 20 dengan DOI > 2`; }
+
+  const ada = Object.entries(d.kpi).filter(([,k]) => k.aktual != null);
+  const lolos = ada.filter(([,k]) => k.tercapai).length;
+  const terjauh = ada.slice().sort((a,b) => a[1].gap - b[1].gap)[0];
+  if (!ada.length){
+    banner('neutral', 'Data KPI belum tersedia.');
+  } else if (lolos === ada.length){
+    banner('good', `Semua ${ada.length} KPI mencapai target.`);
+  } else {
+    banner('bad', `${lolos} dari ${ada.length} KPI mencapai target. Gap terbesar ada di ${NAMA[terjauh[0]]}: ${fP(terjauh[1].aktual)} terhadap target ${fP(terjauh[1].target)}.`);
+  }
+
+  if (d.mps){
+    document.getElementById('mpsSub').textContent =
+      `Estimasi akhir = realisasi + rata-rata harian × sisa hari kerja s/d akhir periode. Rata-rata harian = produksi ${fTgl(d.mps.window[0])} – ${fTgl(d.mps.window[1])} ÷ ${d.mps.hari_kerja_7} hari kerja (Senin–Sabtu).`;
+    document.getElementById('mpsNote').textContent =
+      (d.mps.bulan_mps ? `MPS ${BULAN_PANJANG[Number(d.mps.bulan_mps.slice(5,7))-1]} ${d.mps.bulan_mps.slice(0,4)} · ` : '') +
+      (d.mps.periode ? `Periode ${fTgl(d.mps.periode[0])} – ${fTgl(d.mps.periode[1])} · ` : '') + `Data produksi s/d ${fTgl(d.mps.cutoff)}`;
+    const src = document.getElementById('mpsSumber');
+    if (src) src.textContent = d.mps.sumber_mps ? `Angka MPS periode ini: ${d.mps.sumber_mps}.` : '';
+  }
+  tabel('tMps', d.mps && d.mps.rows, [
+    {k:'plant',l:1},{k:'mps',f:fN},{k:'realisasi',f:fN},{k:'rata_harian',f:fN},{k:'sisa_hari'},{k:'estimasi',f:fN},{k:'persen',f:fP}], d.kpi.mps.target);
+  tabel('tAvb', d.avb && d.avb.rows, [{k:'segmen',l:1},{k:'sku_ok',f:fN},{k:'sku_total',f:fN},{k:'persen',f:fP}], d.kpi.avb.target);
+  tabel('tAvbRaw', d.avb && d.avb.kategori, [{k:'kategori',l:1},{k:'sku_ho',f:fN},{k:'sku_kra',f:fN},{k:'overall_sku',f:fN}]);
+  tabel('tDoi', d.doi && d.doi.rows, [{k:'jenis',l:1},{k:'item_ok',f:fN},{k:'item_total',f:fN},{k:'persen',f:fP}], d.kpi.doi_lokal.target);
+  try {
+    grafikMps(d.mps, d.kpi.mps.target);
+    grafikAvb(d.avb, d.kpi.avb.target);
+    grafikDoi(d.doi, 'Lokal', 'cDoiLokal', d.kpi.doi_lokal.target);
+    grafikDoi(d.doi, 'Import', 'cDoiImport', d.kpi.doi_import.target);
+  } catch (e) { console.error('Grafik gagal:', e); }
+  if (d.pd){
+    const a = d.pd.rows.find(r => r.aktif);
+    const per = a && a.mulai ? `${fTgl(a.mulai).replace(/ \d{4}$/,'')} – ${fTgl(a.akhir)}` : (a ? a.periode_teks : '');
+    const hari = d.pd.hari ? ` · hari ke-${d.pd.hari.ke} dari ${d.pd.hari.dari}` : '';
+    const st = d.pd.status === 'berjalan' ? '' : ` (${d.pd.status})`;
+    if (a) document.querySelector('[data-n=pd_clc]').textContent = `${a.minggu}${st} · ${per}${hari} · ${fN(a.receive)} dari ${fN(a.pd)} PD`;
+    document.getElementById('pdNote').textContent = a ? `Minggu aktif ${a.minggu}: ${per}` : '';
+    tabel('tPd', d.pd.rows.map(r => ({...r, persen: r.status === 'belum mulai' ? null : r.persen, minggu: r.aktif ? r.minggu + ' · aktif' : (r.status === 'belum mulai' ? r.minggu + ' · belum mulai' : r.minggu), periode: r.mulai ? `${fTgl(r.mulai).replace(/ \d{4}$/,'')} – ${fTgl(r.akhir)}` : r.periode_teks})),
+      [{k:'minggu',l:1},{k:'periode',l:1},{k:'pd',f:fN},{k:'receive',f:fN},{k:'selisih',f:fN},{k:'persen',f:fP}], d.kpi.pd_clc.target);
+    [...document.querySelectorAll('#tPd tr')].forEach((tr, i) => { if (d.pd.rows[i] && d.pd.rows[i].aktif) tr.classList.add('tot'); });
+    if (a) document.getElementById('pdArtikelJudul').textContent = `Rincian per artikel ${a.minggu} (${fN(d.pd.artikel_aktif.length)} artikel dengan PD)`;
+    tabel('tPdArtikel', d.pd.artikel_aktif, [{k:'type',l:1},{k:'pd',f:fN},{k:'receive',f:fN},{k:'sisa',f:fN},{k:'persen',f:fP}], d.kpi.pd_clc.target);
+    const semua = a && a.receive_semua != null && a.receive_semua !== a.receive
+      ? `Catatan: total barang masuk ${a.minggu} dari semua artikel = ${fN(a.receive_semua)}; yang dihitung ke KPI hanya ${fN(a.receive)} dari artikel yang punya PD ${a.minggu}.` : '';
+    document.getElementById('pdSemua').textContent = semua;
+  } else tabel('tPd', null, [{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'}]);
+  if (d.po){
+    document.querySelector('[data-n=po_clc]').textContent = `${fN(d.po.total_receive)} dari ${fN(d.po.total_po)} (${d.po.label_po}) · ${fN(d.po.type_lunas)} dari ${fN(d.po.jumlah_type)} type lunas`;
+    document.getElementById('poNote').textContent = `${d.po.label_po} · sisa ${fN(d.po.sisa)}`;
+    const top = d.po.items.filter(i => i.po > 0).sort((a, b) => b.sisa - a.sisa || b.po - a.po).slice(0, 15);
+    const soTot = d.po.items.filter(i => i.po > 0 && i.so_weekly != null).reduce((s, i) => s + i.so_weekly, 0);
+    const f1 = n => n == null ? '—' : n.toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:1});
+    tabel('tPo', [...top, {type:'Total', po:d.po.total_po, receive:d.po.total_receive, sisa:d.po.sisa,
+                           so_weekly: d.po.ada_agregasi ? soTot : null, doi:null, persen:d.po.aktual}],
+      [{k:'type',l:1},{k:'po',f:fN},{k:'receive',f:fN},{k:'sisa',f:fN},{k:'so_weekly',f:f1},{k:'doi',f:f1},{k:'persen',f:fP}], d.kpi.po_clc.target);
+  } else tabel('tPo', null, [{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'}]);
+  if (d.tali){
+    const t = d.tali, tot = t.rows.find(r => r.plant === 'Total');
+    const nama = t.rows.filter(r => r.plant !== 'Total').map(r => r.plant).join(' + ');
+    document.querySelector('[data-n=mps_tali]').textContent = `Estimasi akhir ${fN(tot.estimasi)} dari MPS ${fN(tot.mps)} · ${nama}`;
+    document.getElementById('taliNote').textContent =
+      (t.bulan_mps ? `MPS ${BULAN_PANJANG[Number(t.bulan_mps.slice(5,7))-1]} ${t.bulan_mps.slice(0,4)} · ` : '') +
+      `Periode ${fTgl(t.periode[0])} – ${fTgl(t.periode[1])} · Data s/d ${fTgl(t.cutoff)} (hari ini − 3)`;
+    document.getElementById('taliSub').textContent =
+      `Rata-rata dari ${fTgl(t.window[0])} – ${fTgl(t.window[1])}. Data mentah terakhir ${fTgl(t.data_terakhir)}; hari setelah cutoff belum dihitung. RPS di sheet (semua tanggal) = ${fN(tot.rps_sheet)}. Item MPS: ${fN(t.jumlah_item)}.`;
+    tabel('tTali', t.rows, [{k:'plant',l:1},{k:'mps',f:fN},{k:'realisasi',f:fN},{k:'rata_harian',f:fN},{k:'sisa_hari'},{k:'estimasi',f:fN},{k:'persen',f:fP}], d.kpi.mps_tali.target);
+  } else tabel('tTali', null, [{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'}]);
+  if (d.label){
+    const L = d.label, tot = L.rows.find(r => r.plant === 'Total');
+    const nama = L.rows.filter(r => r.plant !== 'Total').map(r => r.plant).join(' + ');
+    document.querySelector('[data-n=mps_label]').textContent = `Estimasi akhir ${fN(tot.estimasi)} dari MPS ${fN(tot.mps)} · ${nama}`;
+    document.getElementById('labelNote').textContent =
+      (L.bulan_mps ? `MPS ${BULAN_PANJANG[Number(L.bulan_mps.slice(5,7))-1]} ${L.bulan_mps.slice(0,4)} · ` : '') +
+      `Periode ${fTgl(L.periode[0])} – ${fTgl(L.periode[1])} · Data s/d ${fTgl(L.cutoff)} (hari ini − 3)`;
+    document.getElementById('labelSub').textContent =
+      `Rata-rata dari ${fTgl(L.window[0])} – ${fTgl(L.window[1])}. Data mentah terakhir ${fTgl(L.data_terakhir)}; hari setelah cutoff belum dihitung. HP di sheet MONITORING_MPS_LABEL = ${fN(tot.hp_sheet)}. Item MPS: ${fN(L.jumlah_item)}.`;
+    tabel('tLabel', L.rows, [{k:'plant',l:1},{k:'mps',f:fN},{k:'realisasi',f:fN},{k:'rata_harian',f:fN},{k:'sisa_hari'},{k:'estimasi',f:fN},{k:'persen',f:fP}], d.kpi.mps_label.target);
+  } else tabel('tLabel', null, [{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'}]);
+  if (d.okupansi){
+    const O = d.okupansi;
+    document.querySelector('[data-n=okupansi]').textContent =
+      `Data ${fTgl(O.tanggal)} · stok aktual ${fN(O.baris.aktual_stok)} dus vs plan ${fN(O.baris.plan_stok)} dus`;
+    document.getElementById('okupNote').textContent = `Data tanggal ${fTgl(O.tanggal)}` +
+      (O.pakai_cadangan ? ` (aktual ${fTgl(O.tanggal_aturan)} belum terisi)` : ' · H-1 dari hari ini');
+    const fPk = p => p == null ? '—' : fP(p);
+    tabel('tOkup', O.seri.map(s => ({...s, tgl: fTgl(s.tanggal)})),
+      [{k:'tgl',l:1},{k:'plan_in',f:fN},{k:'aktual_in',f:fN},{k:'plan_out',f:fN},{k:'aktual_out',f:fN},{k:'plan_stok',f:fN},{k:'aktual_stok',f:fN},{k:'plan',f:fPk},{k:'aktual',f:fPk}]);
+  } else tabel('tOkup', null, [{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'},{k:'x'}]);
+  try { grafikPd(d.pd, d.kpi.pd_clc.target); grafikPo(d.po); grafikOkup(d.okupansi);
+        if (d.label) grafikMps(d.label, d.kpi.mps_label.target, {kum:'cLabelKum', harian:'cLabelHarian', sub:'labelChartSub', nama: d.label.rows.filter(r => r.plant !== 'Total').map(r => r.plant).join(' + ')});
+        if (d.tali) grafikMps(d.tali, d.kpi.mps_tali.target, {kum:'cTaliKum', harian:'cTaliHarian', sub:'taliChartSub', nama: d.tali.rows.filter(r => r.plant !== 'Total').map(r => r.plant).join(' + ')}); } catch (e) { console.error('Grafik CLC gagal:', e); }
+  tabel('tDoiRaw', d.doi && d.doi.detail, [{k:'jenis',l:1},{k:'kategori',l:1},{k:'eva1',f:fN},{k:'eva3',f:fN},{k:'eva4',f:fN},{k:'all_plant',f:fN}]);
+}
+
+// ================= Grafik =================
+const C = {green:'#16A34A', amber:'#F59E0B', red:'#DC2626', blue:'#0EA5E9', slate:'#334155', muted:'#94A3B8', grid:'#EEF2F6',
+           plant:{EVA1:'#2563EB', EVA3:'#0D9488', EVA4:'#7C3AED', PVC1:'#2563EB', PVC3:'#0D9488', PVC4:'#7C3AED'}};
+const charts = {};
+const pakaiGerak = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (window.Chart){
+  Chart.defaults.font.family = "'Plus Jakarta Sans', Inter, system-ui, sans-serif";
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = '#64748B';
+  Chart.defaults.plugins.legend.labels.boxWidth = 10;
+  Chart.defaults.plugins.legend.labels.boxHeight = 10;
+  Chart.defaults.plugins.legend.labels.usePointStyle = true;
+  Chart.defaults.plugins.tooltip.backgroundColor = '#0F172A';
+  Chart.defaults.plugins.tooltip.padding = 10;
+  Chart.defaults.plugins.tooltip.cornerRadius = 8;
+  Chart.defaults.animation = pakaiGerak ? {duration: 500} : false;
+}
+const tglPendek = iso => { const [y,m,d] = iso.split('-').map(Number); return d + ' ' + BULAN[m-1]; };
+const ribuan = v => Math.abs(v) >= 1e6 ? (v/1e6).toLocaleString('id-ID',{maximumFractionDigits:1}) + ' jt' : Math.abs(v) >= 1e3 ? (v/1e3).toLocaleString('id-ID',{maximumFractionDigits: Math.abs(v) >= 1e4 ? 0 : 1}) + ' rb' : v;
+
+// Garis vertikal/horizontal referensi (tanpa plugin tambahan)
+const garisTarget = {
+  id: 'garisTarget',
+  afterDatasetsDraw(chart, _a, opts){
+    if (opts == null || opts.value == null) return;
+    const {ctx, chartArea:a, scales} = chart;
+    const sc = scales[opts.axis || 'x']; if (!sc) return;
+    const pos = sc.getPixelForValue(opts.value);
+    ctx.save(); ctx.strokeStyle = opts.color || '#0F172A'; ctx.lineWidth = 1.5; ctx.setLineDash([5,4]);
+    ctx.beginPath();
+    if ((opts.axis || 'x') === 'x'){ ctx.moveTo(pos, a.top); ctx.lineTo(pos, a.bottom); }
+    else { ctx.moveTo(a.left, pos); ctx.lineTo(a.right, pos); }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (opts.label){ ctx.fillStyle = opts.color || '#0F172A'; ctx.font = "700 10.5px 'Plus Jakarta Sans', sans-serif";
+      ctx.textAlign = (opts.axis || 'x') === 'x' ? 'center' : 'right';
+      if ((opts.axis || 'x') === 'x') ctx.fillText(opts.label, pos, a.top - 4); else ctx.fillText(opts.label, a.right, pos - 5); }
+    ctx.restore();
+  }
+};
+if (window.Chart) Chart.register(garisTarget);
+
+function pasang(id, config){
+  if (!window.Chart) return;
+  if (charts[id]){ charts[id].data = config.data; charts[id].options = config.options; charts[id].update(); return; }
+  charts[id] = new Chart(document.getElementById(id), config);
+}
+
+function grafikMps(mps, target, ids){
+  ids = ids || {kum:'cMpsKum', harian:'cMpsHarian', sub:'mpsChartSub', nama:'EVA1 + EVA3 + EVA4'};
+  if (!mps || !mps.seri) return;
+  const s = mps.seri, plants = Object.keys(s.per_plant);
+  const totalRow = mps.rows.find(r => r.plant === 'Total');
+  const totMps = totalRow.mps, rata = totalRow.rata_harian;
+  const labels = s.tanggal.map(tglPendek);
+  // Kumulatif aktual
+  let kum = 0; const aktual = s.tanggal.map((_, i) => {
+    const v = plants.map(p => s.per_plant[p][i]); if (v.every(x => x == null)) return null;
+    kum += v.reduce((a, b) => a + (b || 0), 0); return kum; });
+  // Jalur target: target × MPS dibagi rata menurut hari kerja
+  const hk = s.hari_kerja, totHk = hk.filter(Boolean).length; let jalan = 0;
+  const jalur = hk.map(k => { if (k) jalan++; return totMps * target * jalan / totHk; });
+  // Proyeksi dari cutoff s/d akhir periode pakai rata-rata harian
+  const iCut = aktual.reduce((m, v, i) => v != null ? i : m, -1); let proj = aktual[iCut];
+  const proyeksi = s.tanggal.map((_, i) => { if (i < iCut) return null; if (i === iCut) return proj; if (hk[i]) proj += rata; return proj; });
+  document.getElementById(ids.sub).textContent =
+    `Total ${ids.nama} · MPS ${fN(totMps)} · target ${fP(target).replace(',0','')} = ${fN(totMps*target)}`;
+  pasang(ids.kum, {
+    type: 'line',
+    data: { labels, datasets: [
+      {label:'Realisasi kumulatif', data: aktual, borderColor: C.slate, backgroundColor: 'rgba(51,65,85,.08)', fill: true, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 4, tension: 0},
+      {label:'Proyeksi', data: proyeksi, borderColor: C.amber, borderDash: [6,4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0},
+      {label:`Jalur target ${fP(target).replace(',0','')}`, data: jalur, borderColor: C.green, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3, tension: 0},
+    ]},
+    options: { maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => c.raw == null ? null : `${c.dataset.label}: ${fN(c.raw)} (${fP(c.raw/totMps)} MPS)`}},
+        garisTarget: {axis: 'y', value: totMps, color: C.muted, label: 'MPS 100%'} },
+      layout: {padding: {top: 6}},
+      scales: { x: {grid: {display: false}, ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: window.innerWidth < 600 ? 5 : 8}},
+                y: {beginAtZero: true, grid: {color: C.grid}, suggestedMax: totMps * 1.05, ticks: {callback: ribuan}} } }
+  });
+  pasang(ids.harian, {
+    type: 'bar',
+    data: { labels, datasets: plants.map(p => ({label: p, data: s.per_plant[p], backgroundColor: C.plant[p] || C.muted, borderRadius: 2, stack: 'p'})) },
+    options: { maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => c.raw == null ? null : `${c.dataset.label}: ${fN(c.raw)}`,
+                              footer: it => 'Total: ' + fN(it.reduce((a, c) => a + (c.raw || 0), 0))}} },
+      scales: { x: {stacked: true, grid: {display: false}, ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: window.innerWidth < 600 ? 5 : 8}},
+                y: {stacked: true, beginAtZero: true, grid: {color: C.grid}, ticks: {callback: ribuan}} } }
+  });
+}
+
+function grafikAvb(avb, target){
+  if (!avb) return;
+  const kat = avb.kategori.filter(k => !/^total$/i.test(k.kategori));
+  const tot = avb.kategori.find(k => /^total$/i.test(k.kategori)) || {};
+  const seg = [['HO','sku_ho'],['KRA','sku_kra'],['Overall','overall_sku']];
+  const warna = k => /<\s*0/.test(k) ? C.red : /<\s*2/.test(k) ? C.amber : /2\s*-\s*6/.test(k) ? C.green : C.blue;
+  pasang('cAvb', {
+    type: 'bar',
+    data: { labels: seg.map(x => x[0]), datasets: kat.map(k => ({
+      label: k.kategori, backgroundColor: warna(k.kategori), borderRadius: 2,
+      data: seg.map(([, kol]) => tot[kol] ? (k[kol] || 0) / tot[kol] : 0),
+      jumlah: seg.map(([, kol]) => k[kol] || 0) })) },
+    options: { indexAxis: 'y', maintainAspectRatio: false,
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fN(c.dataset.jumlah[c.dataIndex])} SKU (${fP(c.raw)})`}},
+        garisTarget: {axis: 'x', value: 1 - target, color: C.slate, label: `target ${fP(target).replace(',0','')}`} },
+      layout: {padding: {top: 14}},
+      scales: { x: {stacked: true, min: 0, max: 1, grid: {color: C.grid}, ticks: {callback: v => Math.round(v*100) + '%'}},
+                y: {stacked: true, grid: {display: false}, ticks: {font: {weight: 700}}} } }
+  });
+}
+
+function grafikDoi(doi, jenis, id, target){
+  if (!doi) return;
+  const rows = doi.detail.filter(r => r.jenis === jenis).sort((a, b) => a.urutan - b.urutan);
+  const plantKol = [['EVA1','eva1'],['EVA3','eva3'],['EVA4','eva4'],['All plant','all_plant']];
+  const warna = [C.red, C.green, C.blue];
+  pasang(id, {
+    type: 'bar',
+    data: { labels: plantKol.map(x => x[0]), datasets: rows.map((r, i) => ({
+      label: r.keterangan ? `${r.kategori} · ${r.keterangan.split('/')[0].trim()}` : r.kategori, backgroundColor: warna[i] || C.muted, borderRadius: 2,
+      data: plantKol.map(([, k]) => r[k] || 0) })) },
+    options: { maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {
+          label: c => `${c.dataset.label}: ${fN(c.raw)} item`,
+          footer: it => { const tot = it.reduce((a, c) => a + (c.raw || 0), 0);
+                          const ok = it.filter(c => c.datasetIndex > 0).reduce((a, c) => a + (c.raw || 0), 0);
+                          return tot ? `Tercapai: ${fN(ok)} dari ${fN(tot)} (${fP(ok/tot)}) · target ${fP(target).replace(',0','')}` : ''; } }} },
+      scales: { x: {stacked: true, grid: {display: false}, ticks: {font: {weight: 700}}},
+                y: {stacked: true, beginAtZero: true, grid: {color: C.grid}, ticks: {precision: 0}} } }
+  });
+}
+
+function grafikPd(pd, target){
+  if (!pd) return;
+  const lab = pd.rows.map(r => r.minggu + (r.aktif ? ' (aktif)' : ''));
+  const kuat = r => r.aktif ? 1 : 0.35;
+  pasang('cPd', {
+    type: 'bar',
+    data: { labels: lab, datasets: [
+      {label: 'PD', data: pd.rows.map(r => r.pd), backgroundColor: pd.rows.map(r => `rgba(51,65,85,${kuat(r)})`), borderRadius: 3},
+      {label: 'Receive', data: pd.rows.map(r => r.receive), backgroundColor: pd.rows.map(r => r.aktif ? C.green : 'rgba(22,163,74,.35)'), borderRadius: 3},
+    ]},
+    options: { maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fN(c.raw)}`,
+          footer: it => { const r = pd.rows[it[0].dataIndex]; return `Capaian ${fP(r.persen)} · target ${fP(target).replace(',0','')}`; }}} },
+      scales: { x: {grid: {display: false}, ticks: {font: {weight: 700}}},
+                y: {beginAtZero: true, grid: {color: C.grid}, ticks: {callback: ribuan}} } }
+  });
+}
+
+function grafikPo(po){
+  if (!po) return;
+  const top = po.items.filter(i => i.po > 0).sort((a, b) => b.sisa - a.sisa || b.po - a.po).slice(0, 12);
+  document.getElementById('poBox').style.height = Math.max(220, top.length * 26 + 70) + 'px';
+  pasang('cPo', {
+    type: 'bar',
+    data: { labels: top.map(i => i.type), datasets: [
+      {label: 'Receive', data: top.map(i => i.receive), backgroundColor: C.green, borderRadius: 2},
+      {label: 'Sisa PO', data: top.map(i => i.sisa), backgroundColor: '#FCA5A5', borderRadius: 2},
+    ]},
+    options: { indexAxis: 'y', maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fN(c.raw)}`,
+          footer: it => { const i = top[it[0].dataIndex]; return `Qty PO ${fN(i.po)} · capaian ${fP(i.persen)}`; }}} },
+      scales: { x: {stacked: true, beginAtZero: true, grid: {color: C.grid}, ticks: {callback: ribuan}},
+                y: {stacked: true, grid: {display: false}, ticks: {font: {weight: 600}}} } }
+  });
+}
+
+function grafikOkup(O){
+  if (!O) return;
+  const s = O.seri;
+  const semua = s.flatMap(x => [x.plan, x.aktual]).filter(v => v != null);
+  const lo = Math.max(0, Math.floor((Math.min(...semua) - 0.02) * 50) / 50), hi = Math.min(1.2, Math.ceil((Math.max(...semua) + 0.02) * 50) / 50);
+  pasang('cOkup', {
+    type: 'line',
+    data: { labels: s.map(x => fTgl(x.tanggal).replace(/ \d{4}$/, '')), datasets: [
+      {label: 'Plan okupansi', data: s.map(x => x.plan), borderColor: C.muted, backgroundColor: C.muted, borderDash: [5, 4], pointRadius: 2, tension: 0.2},
+      {label: 'Aktual okupansi', data: s.map(x => x.aktual), borderColor: C.blue, backgroundColor: C.blue, pointRadius: 4, borderWidth: 2.5, tension: 0.2,
+       pointBackgroundColor: s.map(x => x.aktual == null ? C.blue : x.aktual <= x.plan ? C.green : C.red)},
+    ]},
+    options: { maintainAspectRatio: false, interaction: {mode: 'index', intersect: false}, spanGaps: false,
+      plugins: { legend: {position: 'bottom'},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fP(c.raw)}`}} },
+      scales: { x: {grid: {display: false}},
+                y: {min: lo, max: hi, grid: {color: C.grid}, ticks: {callback: v => fP(v)}} } }
+  });
+}
+
+// ===== Versi web: data diambil langsung dari Google Sheets, dihitung di browser (Pyodide) =====
+const SHEET_ID = "1wvGr0vS1tdSuzmv7peNGgPGdZrbvVYgGNwPV4UnaqgQ";
+const GIDS = {"AVB": 0, "DOI": 1, "MPS_PLANT": 2, "MPS_HARIAN": 3, "MPS_INPUT": 4, "PD_CLC": 5, "PO_CLC": 6, "PD_ITEM": 7, "TALI_MPS": 8, "TALI_HARIAN": 9, "LABEL_MPS": 10, "LABEL_HARIAN": 11, "PO_AGREGASI": 12, "OKUPANSI": 13};
+const VERSI = "917acc4115";
+let pyReady = null, sedangMuat = false;
+const tidur = ms => new Promise(r => setTimeout(r, ms));
+
+function siapkanPython(){
+  if (!pyReady) pyReady = (async () => {
+    document.getElementById('diambil').textContent = 'Menyiapkan mesin hitung (sekali saja)…';
+    const py = await loadPyodide({indexURL: "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/"});
+    py.runPython("import os, sys; os.environ['MPS_STORE_PATH'] = '/tmp/mps_snapshot.json'; os.makedirs('/home/pyodide/kpi', exist_ok=True); sys.path.insert(0, '/home/pyodide/kpi')");
+    for (const f of ["kpi.py", "periode_mps.py", "dashboard.py", "web_main.py", "mps_seed.json"]){
+      const r = await fetch('py/' + f + '?v=' + VERSI);
+      if (!r.ok) throw new Error('file ' + f + ' HTTP ' + r.status);
+      py.FS.writeFile('/home/pyodide/kpi/' + f, await r.text());
+    }
+    py.runPython('import web_main');
+    return py;
+  })().catch(e => { pyReady = null; throw e; });
+  return pyReady;
+}
+
+async function ambilCsv(gid){
+  let teks = '', status = 0;
+  for (let i = 0; i < 4; i++){
+    const r = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`, {cache:'no-store'});
+    status = r.status; teks = await r.text();
+    const awal = teks.trimStart();
+    // IMPORTRANGE yang sedang dihitung ulang kadang keluar "Loading..." -> coba lagi sebentar
+    if (r.ok && !awal.startsWith('<') && !/^"?Loading\.\.\./.test(awal)) return {csv: teks};
+    await tidur(1500 * (i + 1));
+  }
+  if (status === 200 && !teks.trimStart().startsWith('<')) return {csv: teks};
+  return {error: `HTTP ${status}. Pastikan spreadsheet di-share 'Siapa saja yang memiliki link: Viewer'.`};
+}
+
+async function muat(paksa){
+  if (sedangMuat) return;
+  sedangMuat = true;
+  const btn = document.getElementById('btnRefresh');
+  btn.disabled = true; btn.classList.add('loading');
+  try{
+    const [py, ...isi] = await Promise.all([siapkanPython(), ...Object.values(GIDS).map(g => ambilCsv(g).catch(e => ({error: e.message})))]);
+    const data = Object.fromEntries(Object.keys(GIDS).map((k, i) => [k, isi[i]]));
+    const hitung = py.globals.get('web_main').hitung;
+    render(JSON.parse(hitung(JSON.stringify(data))));
+  }catch(e){
+    document.getElementById('dot').classList.add('err');
+    document.getElementById('diambil').textContent = 'Gagal memuat data (' + e.message + '). Mencoba lagi otomatis.';
+  }finally{
+    sedangMuat = false;
+    btn.disabled = false; btn.classList.remove('loading');
+  }
+}
+document.getElementById('btnRefresh').addEventListener('click', () => muat(true));
+muat(false);
+setInterval(() => muat(false), AUTO_MS);
+</script>
+</body>
+</html>
